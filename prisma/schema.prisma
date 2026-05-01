@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String           @id @default(cuid())
+  name             String?
+  email            String?          @unique
+  emailVerified    DateTime?
+  image            String?
+  accounts         Account[]
+  sessions         Session[]
+  emailTemplates   EmailTemplate[]
+  targetGroups     TargetGroup[]
+  targets          Target[]
+  landingPages     LandingPage[]
+  sendingProfiles  SendingProfile[]
+  campaigns        Campaign[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+}
+
+enum AttackType {
+  phish
+  smish
+  vish
+  ai_clone
+}
+
+enum CampaignStatus {
+  draft
+  scheduled
+  active
+  paused
+  completed
+}
+
+enum RecipientStatus {
+  pending
+  sent
+  opened
+  clicked
+  submitted
+  reported
+  failed
+}
+
+enum CampaignEventType {
+  sent
+  opened
+  clicked
+  submitted
+  reported
+}
+
+model EmailTemplate {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  subject     String
+  htmlBody    String     @db.Text
+  category    String?
+  description String?    @db.Text
+  campaigns   Campaign[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([userId])
+}
+
+model TargetGroup {
+  id         String     @id @default(cuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  department String?
+  targets    Target[]
+  campaigns  Campaign[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([userId])
+}
+
+model Target {
+  id         String              @id @default(cuid())
+  userId     String
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId    String
+  group      TargetGroup         @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  email      String
+  firstName  String?
+  lastName   String?
+  department String?
+  metadata   Json?
+  recipients CampaignRecipient[]
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@unique([userId, email])
+  @@index([groupId])
+}
+
+model LandingPage {
+  id                  String     @id @default(cuid())
+  userId              String
+  user                User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String
+  slug                String
+  redirectUrl         String?
+  htmlContent         String?    @db.Text
+  capturesCredentials Boolean    @default(false)
+  campaigns           Campaign[]
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@unique([userId, slug])
+  @@index([userId])
+}
+
+model SendingProfile {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  fromName  String
+  fromEmail String
+  replyTo   String?
+  verified  Boolean    @default(false)
+  campaigns Campaign[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([userId])
+}
+
+model Campaign {
+  id               String              @id @default(cuid())
+  userId           String
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  type             AttackType          @default(phish)
+  status           CampaignStatus      @default(draft)
+  templateId       String
+  template         EmailTemplate       @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  groupId          String
+  group            TargetGroup         @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  landingPageId    String
+  landingPage      LandingPage         @relation(fields: [landingPageId], references: [id], onDelete: Restrict)
+  sendingProfileId String
+  sendingProfile   SendingProfile      @relation(fields: [sendingProfileId], references: [id], onDelete: Restrict)
+  launchAt         DateTime?
+  recipients       CampaignRecipient[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model CampaignRecipient {
+  id              String            @id @default(cuid())
+  campaignId      String
+  campaign        Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  targetId        String
+  target          Target            @relation(fields: [targetId], references: [id], onDelete: Restrict)
+  trackingToken   String            @unique @default(cuid())
+  status          RecipientStatus   @default(pending)
+  resendMessageId String?
+  lastError       String?           @db.Text
+  sentAt          DateTime?
+  events          CampaignEvent[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([campaignId, targetId])
+  @@index([campaignId])
+  @@index([trackingToken])
+}
+
+model CampaignEvent {
+  id          String              @id @default(cuid())
+  recipientId String
+  recipient   CampaignRecipient   @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  type        CampaignEventType
+  metadata    Json?
+  createdAt   DateTime            @default(now())
+
+  @@index([recipientId])
+  @@index([type])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
