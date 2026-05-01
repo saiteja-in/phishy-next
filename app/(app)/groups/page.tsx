@@ -1,110 +1,197 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import PageHeader from "@/components/layout/PageHeader";
-import { Users, Plus, Upload, ChevronRight, Building2, UserCheck, UserX } from "lucide-react";
+import { Users, Plus, ChevronRight, Building2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
 
-interface Group {
+type ApiGroup = {
   id: string;
   name: string;
-  department: string;
-  members: number;
-  tested: number;
-  failed: number;
-  lastTested: string;
-}
-
-const mockGroups: Group[] = [
-  { id: "1", name: "Executive Team", department: "C-Suite", members: 12, tested: 12, failed: 4, lastTested: "2026-03-18" },
-  { id: "2", name: "Finance Department", department: "Finance", members: 87, tested: 87, failed: 23, lastTested: "2026-03-15" },
-  { id: "3", name: "Engineering", department: "Product", members: 234, tested: 198, failed: 31, lastTested: "2026-03-12" },
-  { id: "4", name: "Sales Team", department: "Revenue", members: 156, tested: 145, failed: 52, lastTested: "2026-03-10" },
-  { id: "5", name: "Customer Support", department: "Operations", members: 89, tested: 78, failed: 19, lastTested: "2026-03-07" },
-  { id: "6", name: "HR & People Ops", department: "People", members: 34, tested: 34, failed: 8, lastTested: "2026-03-03" },
-  { id: "7", name: "Marketing", department: "Revenue", members: 67, tested: 56, failed: 21, lastTested: "2026-02-28" },
-  { id: "8", name: "All Employees", department: "Organization", members: 2437, tested: 1890, failed: 412, lastTested: "2026-03-18" },
-];
+  department: string | null;
+  _count: { targets: number };
+};
 
 export default function Page() {
+  const [groups, setGroups] = useState<ApiGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [department, setDepartment] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/target-groups");
+      if (!res.ok) throw new Error("Failed to load groups");
+      setGroups(await res.json());
+    } catch {
+      toast.error("Could not load target groups");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function handleCreate() {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/target-groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          department: department.trim() || null,
+        }),
+      });
+      const errJson = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errJson.error ?? "Failed to create group");
+      toast.success("Group created");
+      setDialogOpen(false);
+      setName("");
+      setDepartment("");
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Create failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const totalTargets = groups.reduce((a, g) => a + g._count.targets, 0);
+
   return (
     <div className="p-6 space-y-6 max-w-[1440px] mx-auto">
       <PageHeader
         icon={Users}
         title="Target Groups"
-        subtitle={`${mockGroups.length} groups · ${mockGroups.reduce((a, g) => a + g.members, 0).toLocaleString()} total targets`}
+        subtitle={
+          loading
+            ? "Loading…"
+            : `${groups.length} groups · ${totalTargets.toLocaleString()} total targets`
+        }
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="gap-2 text-xs font-mono">
-              <Upload className="w-3.5 h-3.5" /> Import CSV
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2 text-xs font-mono"
+              disabled
+              title="Coming soon"
+            >
+              Import CSV
             </Button>
-            <Button size="sm" className="gap-2 text-xs font-mono uppercase tracking-wider">
+            <Button
+              size="sm"
+              className="gap-2 text-xs font-mono uppercase tracking-wider"
+              onClick={() => setDialogOpen(true)}
+            >
               <Plus className="w-3.5 h-3.5" /> New Group
             </Button>
           </div>
         }
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {mockGroups.map((group, i) => {
-          const failRate = group.tested > 0 ? ((group.failed / group.tested) * 100).toFixed(1) : "0";
-          const failNum = parseFloat(failRate);
-          const riskColor = failNum > 30 ? "text-destructive" : failNum > 20 ? "text-accent" : "text-primary";
-
-          return (
-            <div
-              key={group.id}
-              className="bg-card border border-border/60 rounded-lg p-5 hover:border-primary/30 transition-all cursor-pointer group opacity-0 animate-fade-up"
-              style={{ animationDelay: `${100 + i * 60}ms` }}
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-md bg-secondary/50 border border-border/60 flex items-center justify-center">
-                    <Building2 className="w-4 h-4 text-muted-foreground" />
+      {loading ? (
+        <div className="flex justify-center py-20 text-muted-foreground">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {groups.map((group, i) => (
+            <Link key={group.id} href={`/groups/${group.id}`}>
+              <div
+                className="bg-card border border-border/60 rounded-lg p-5 hover:border-primary/30 transition-all cursor-pointer group opacity-0 animate-fade-up h-full"
+                style={{ animationDelay: `${100 + i * 60}ms` }}
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-md bg-secondary/50 border border-border/60 flex items-center justify-center">
+                      <Building2 className="w-4 h-4 text-muted-foreground" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-medium text-foreground/90">{group.name}</h3>
+                      <p className="text-[10px] font-mono text-muted-foreground/50">
+                        {group.department ?? "—"}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-sm font-medium text-foreground/90">{group.name}</h3>
-                    <p className="text-[10px] font-mono text-muted-foreground/50">{group.department}</p>
-                  </div>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground transition-colors" />
                 </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground transition-colors" />
-              </div>
 
-              <div className="grid grid-cols-3 gap-4">
                 <div className="flex items-center gap-2">
                   <Users className="w-3.5 h-3.5 text-muted-foreground/50" />
                   <div>
-                    <p className="text-xs font-mono tabular-nums text-foreground/80">{group.members.toLocaleString()}</p>
-                    <p className="text-[9px] font-mono text-muted-foreground/40 uppercase">Members</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-3.5 h-3.5 text-primary/60" />
-                  <div>
-                    <p className="text-xs font-mono tabular-nums text-foreground/80">{group.tested.toLocaleString()}</p>
-                    <p className="text-[9px] font-mono text-muted-foreground/40 uppercase">Tested</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <UserX className="w-3.5 h-3.5 text-destructive/60" />
-                  <div>
-                    <p className={cn("text-xs font-mono tabular-nums", riskColor)}>{failRate}%</p>
-                    <p className="text-[9px] font-mono text-muted-foreground/40 uppercase">Fail Rate</p>
+                    <p className="text-xs font-mono tabular-nums text-foreground/80">
+                      {group._count.targets.toLocaleString()}
+                    </p>
+                    <p className="text-[9px] font-mono text-muted-foreground/40 uppercase">Targets</p>
                   </div>
                 </div>
               </div>
+            </Link>
+          ))}
+        </div>
+      )}
 
-              {/* Risk bar */}
-              <div className="mt-3 h-1 bg-secondary rounded-full overflow-hidden">
-                <div
-                  className={cn("h-full rounded-full transition-all duration-700", failNum > 30 ? "bg-destructive/60" : failNum > 20 ? "bg-accent/60" : "bg-primary/60")}
-                  style={{ width: `${Math.min(failNum * 2, 100)}%` }}
-                />
-              </div>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="bg-card border-border/60 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-mono uppercase tracking-wider text-foreground flex items-center gap-2">
+              <Users className="w-4 h-4 text-primary" />
+              New Group
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 mt-2">
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Name
+              </Label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="bg-secondary/50 border-border/60 text-sm font-mono"
+                placeholder="e.g. Engineering"
+              />
             </div>
-          );
-        })}
-      </div>
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Department / label
+              </Label>
+              <Input
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                className="bg-secondary/50 border-border/60 text-xs font-mono"
+                placeholder="Optional"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" className="text-xs font-mono" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" className="text-xs font-mono" disabled={saving || !name.trim()} onClick={handleCreate}>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,20 +1,49 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import PageHeader from "@/components/layout/PageHeader";
-import { FileText, Plus, Eye, Copy, Pencil, Trash2, Mail, AlertTriangle } from "lucide-react";
+import { FileText, Plus, Pencil, Trash2, Mail, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { toast } from "sonner";
 
-interface Template {
+type ApiTemplate = {
   id: string;
   name: string;
   subject: string;
-  category: "credential" | "malware" | "social" | "executive";
-  usedIn: number;
-  clickRate: number;
-  lastModified: string;
-  hasAttachment: boolean;
-}
+  category: string | null;
+  htmlBody: string;
+  description: string | null;
+  updatedAt: string;
+  _count: { campaigns: number };
+};
 
 const categoryStyles: Record<string, string> = {
   credential: "bg-destructive/10 text-destructive border-destructive/20",
@@ -23,70 +52,295 @@ const categoryStyles: Record<string, string> = {
   executive: "bg-primary/10 text-primary border-primary/20",
 };
 
-const mockTemplates: Template[] = [
-  { id: "1", name: "IT Password Reset", subject: "Action Required: Your password expires in 24 hours", category: "credential", usedIn: 14, clickRate: 18.7, lastModified: "2026-03-18", hasAttachment: false },
-  { id: "2", name: "Invoice Payment Due", subject: "Invoice #INV-2847 — Payment Overdue", category: "social", usedIn: 8, clickRate: 31.2, lastModified: "2026-03-15", hasAttachment: true },
-  { id: "3", name: "CEO Wire Transfer", subject: "Urgent: Wire transfer needed today", category: "executive", usedIn: 3, clickRate: 23.4, lastModified: "2026-03-12", hasAttachment: false },
-  { id: "4", name: "Delivery Notification", subject: "Your package is ready for pickup", category: "social", usedIn: 11, clickRate: 28.9, lastModified: "2026-03-10", hasAttachment: false },
-  { id: "5", name: "Shared Document", subject: "Document shared with you: Q1_Budget.xlsx", category: "malware", usedIn: 6, clickRate: 22.1, lastModified: "2026-03-08", hasAttachment: true },
-  { id: "6", name: "HR Benefits Open Enrollment", subject: "Open Enrollment starts Monday — update your selections", category: "credential", usedIn: 4, clickRate: 15.3, lastModified: "2026-03-05", hasAttachment: false },
-  { id: "7", name: "Okta SSO Session Expired", subject: "Your Okta session has expired — re-authenticate now", category: "credential", usedIn: 9, clickRate: 34.7, lastModified: "2026-03-02", hasAttachment: false },
-  { id: "8", name: "Slack Workspace Invite", subject: "You've been invited to join a Slack workspace", category: "social", usedIn: 5, clickRate: 19.6, lastModified: "2026-02-28", hasAttachment: false },
-];
+function displayCategory(cat: string | null): keyof typeof categoryStyles {
+  const c = (cat ?? "credential").toLowerCase();
+  if (c in categoryStyles) return c as keyof typeof categoryStyles;
+  return "social";
+}
 
 export default function Page() {
+  const [items, setItems] = useState<ApiTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<ApiTemplate | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [name, setName] = useState("");
+  const [subject, setSubject] = useState("");
+  const [category, setCategory] = useState<string>("credential");
+  const [description, setDescription] = useState("");
+  const [htmlBody, setHtmlBody] = useState("<p>Hello {{firstName}},</p>\n");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/email-templates");
+      if (!res.ok) throw new Error("Failed to load templates");
+      const data = await res.json();
+      setItems(data);
+    } catch {
+      toast.error("Could not load templates");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function openCreate() {
+    setEditing(null);
+    setName("");
+    setSubject("");
+    setCategory("credential");
+    setDescription("");
+    setHtmlBody("<p>Hello {{firstName}},</p>\n");
+    setDialogOpen(true);
+  }
+
+  function openEdit(t: ApiTemplate) {
+    setEditing(t);
+    setName(t.name);
+    setSubject(t.subject);
+    setCategory(displayCategory(t.category));
+    setDescription(t.description ?? "");
+    setHtmlBody(t.htmlBody);
+    setDialogOpen(true);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const payload = {
+        name,
+        subject,
+        htmlBody,
+        category: category || null,
+        description: description.trim() || null,
+      };
+      const url = editing ? `/api/email-templates/${editing.id}` : "/api/email-templates";
+      const res = await fetch(url, {
+        method: editing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const errJson = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errJson.error ?? "Save failed");
+      toast.success(editing ? "Template updated" : "Template created");
+      setDialogOpen(false);
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteId) return;
+    try {
+      const res = await fetch(`/api/email-templates/${deleteId}`, { method: "DELETE" });
+      const errJson = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errJson.error ?? "Delete failed");
+      toast.success("Template deleted");
+      setDeleteId(null);
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
+    }
+  }
+
   return (
     <div className="p-6 space-y-6 max-w-[1440px] mx-auto">
       <PageHeader
         icon={FileText}
         title="Email Templates"
-        subtitle={`${mockTemplates.length} templates · Avg click rate ${(mockTemplates.reduce((a, t) => a + t.clickRate, 0) / mockTemplates.length).toFixed(1)}%`}
+        subtitle={
+          loading
+            ? "Loading…"
+            : `${items.length} template${items.length === 1 ? "" : "s"} · Used in campaigns shown per card`
+        }
         actions={
-          <Button size="sm" className="gap-2 text-xs font-mono uppercase tracking-wider">
+          <Button
+            size="sm"
+            className="gap-2 text-xs font-mono uppercase tracking-wider"
+            onClick={openCreate}
+          >
             <Plus className="w-3.5 h-3.5" /> New Template
           </Button>
         }
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {mockTemplates.map((template, i) => (
-          <div
-            key={template.id}
-            className="bg-card border border-border/60 rounded-lg p-5 hover:border-primary/30 transition-all group cursor-pointer opacity-0 animate-fade-up"
-            style={{ animationDelay: `${100 + i * 60}ms` }}
-          >
-            <div className="flex items-start justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Mail className="w-4 h-4 text-muted-foreground" />
-                <span className={cn("text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border", categoryStyles[template.category])}>
-                  {template.category}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button className="p-1 rounded hover:bg-secondary"><Eye className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                <button className="p-1 rounded hover:bg-secondary"><Copy className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                <button className="p-1 rounded hover:bg-secondary"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                <button className="p-1 rounded hover:bg-secondary"><Trash2 className="w-3.5 h-3.5 text-destructive/70" /></button>
-              </div>
-            </div>
+      {loading ? (
+        <div className="flex justify-center py-20 text-muted-foreground">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {items.map((template, i) => {
+            const cat = displayCategory(template.category);
+            return (
+              <div
+                key={template.id}
+                className="bg-card border border-border/60 rounded-lg p-5 hover:border-primary/30 transition-all group opacity-0 animate-fade-up"
+                style={{ animationDelay: `${100 + i * 60}ms` }}
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-muted-foreground" />
+                    <span
+                      className={cn(
+                        "text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border",
+                        categoryStyles[cat]
+                      )}
+                    >
+                      {cat}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      className="p-1 rounded hover:bg-secondary"
+                      onClick={() => openEdit(template)}
+                      aria-label="Edit template"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+                    </button>
+                    <button
+                      type="button"
+                      className="p-1 rounded hover:bg-secondary"
+                      onClick={() => setDeleteId(template.id)}
+                      aria-label="Delete template"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-destructive/70" />
+                    </button>
+                  </div>
+                </div>
 
-            <h3 className="text-sm font-medium text-foreground/90 mb-1">{template.name}</h3>
-            <p className="text-[11px] text-muted-foreground/70 font-mono mb-4 line-clamp-1">{template.subject}</p>
+                <h3 className="text-sm font-medium text-foreground/90 mb-1">{template.name}</h3>
+                <p className="text-[11px] text-muted-foreground/70 font-mono mb-4 line-clamp-2">
+                  {template.subject}
+                </p>
 
-            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground/60">
-              <div className="flex items-center gap-3">
-                <span className="tabular-nums">Used in {template.usedIn} campaigns</span>
-                {template.hasAttachment && (
-                  <span className="flex items-center gap-1 text-accent">
-                    <AlertTriangle className="w-3 h-3" /> Attachment
+                <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground/60">
+                  <span className="tabular-nums">
+                    Used in {template._count.campaigns} campaign
+                    {template._count.campaigns === 1 ? "" : "s"}
                   </span>
-                )}
+                  <span className="text-primary tabular-nums">
+                    {new Date(template.updatedAt).toLocaleDateString()}
+                  </span>
+                </div>
               </div>
-              <span className="text-primary tabular-nums">{template.clickRate}% click</span>
+            );
+          })}
+        </div>
+      )}
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="bg-card border-border/60 max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-mono uppercase tracking-wider text-foreground">
+              <FileText className="w-4 h-4 text-primary" />
+              {editing ? "Edit Template" : "New Template"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 mt-2">
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Name
+              </Label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="bg-secondary/50 border-border/60 text-sm font-mono"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Subject
+              </Label>
+              <Input
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                className="bg-secondary/50 border-border/60 text-sm font-mono"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Category (label)
+              </Label>
+              <Select value={category} onValueChange={setCategory}>
+                <SelectTrigger className="bg-secondary/50 border-border/60 text-xs font-mono">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-card border-border/60">
+                  <SelectItem value="credential" className="text-xs font-mono">
+                    Credential
+                  </SelectItem>
+                  <SelectItem value="malware" className="text-xs font-mono">
+                    Malware
+                  </SelectItem>
+                  <SelectItem value="social" className="text-xs font-mono">
+                    Social
+                  </SelectItem>
+                  <SelectItem value="executive" className="text-xs font-mono">
+                    Executive
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Description
+              </Label>
+              <Input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="bg-secondary/50 border-border/60 text-xs font-mono"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                HTML body
+              </Label>
+              <Textarea
+                value={htmlBody}
+                onChange={(e) => setHtmlBody(e.target.value)}
+                rows={10}
+                className="bg-secondary/50 border-border/60 text-xs font-mono"
+              />
             </div>
           </div>
-        ))}
-      </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" className="text-xs font-mono" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" className="text-xs font-mono uppercase tracking-wider" disabled={saving} onClick={handleSave}>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : editing ? "Save" : "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!deleteId} onOpenChange={(o) => !o && setDeleteId(null)}>
+        <AlertDialogContent className="bg-card border-border/60">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-sm font-mono uppercase tracking-wider">Delete template?</AlertDialogTitle>
+            <AlertDialogDescription className="text-xs font-mono text-muted-foreground">
+              You cannot delete a template that is still referenced by a campaign.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="text-xs font-mono">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="text-xs font-mono bg-destructive text-destructive-foreground" onClick={confirmDelete}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
