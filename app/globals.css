@@ -1,26 +1,156 @@
-@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: 222 25% 6%;
+    --foreground: 155 8% 88%;
+
+    --card: 222 20% 9%;
+    --card-foreground: 155 8% 88%;
+
+    --popover: 222 20% 9%;
+    --popover-foreground: 155 8% 88%;
+
+    --primary: 152 72% 42%;
+    --primary-foreground: 222 25% 6%;
+
+    --secondary: 222 18% 14%;
+    --secondary-foreground: 155 8% 78%;
+
+    --muted: 222 15% 13%;
+    --muted-foreground: 220 10% 48%;
+
+    --accent: 38 88% 55%;
+    --accent-foreground: 222 25% 6%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 222 15% 16%;
+    --input: 222 15% 16%;
+    --ring: 152 72% 42%;
+
+    --radius: 0.5rem;
+
+    --sidebar-background: 222 20% 8%;
+    --sidebar-foreground: 155 8% 78%;
+    --sidebar-primary: 152 72% 42%;
+    --sidebar-primary-foreground: 222 25% 6%;
+    --sidebar-accent: 222 18% 14%;
+    --sidebar-accent-foreground: 155 8% 88%;
+    --sidebar-border: 222 15% 16%;
+    --sidebar-ring: 152 72% 42%;
+
+    /* Custom tokens */
+    --threat-critical: 0 72% 51%;
+    --threat-high: 25 90% 52%;
+    --threat-medium: 38 88% 55%;
+    --threat-low: 152 72% 42%;
+    --threat-info: 200 70% 50%;
+
+    --glow-primary: 152 72% 42%;
+    --glow-accent: 38 88% 55%;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  /* Monospace for data elements */
+  .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+@layer utilities {
+  /* Glow effects */
+  .glow-primary {
+    box-shadow: 0 0 20px hsl(var(--glow-primary) / 0.15),
+                0 0 40px hsl(var(--glow-primary) / 0.05);
+  }
+
+  .glow-primary-strong {
+    box-shadow: 0 0 20px hsl(var(--glow-primary) / 0.25),
+                0 0 60px hsl(var(--glow-primary) / 0.1);
+  }
+
+  .glow-accent {
+    box-shadow: 0 0 20px hsl(var(--glow-accent) / 0.15),
+                0 0 40px hsl(var(--glow-accent) / 0.05);
+  }
+
+  /* Scan line effect */
+  .scanline::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      hsl(var(--foreground) / 0.02) 2px,
+      hsl(var(--foreground) / 0.02) 4px
+    );
+    pointer-events: none;
+  }
+
+  /* Grid pattern background */
+  .grid-pattern {
+    background-image:
+      linear-gradient(hsl(var(--border) / 0.4) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--border) / 0.4) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* Pulse ring */
+  .pulse-ring {
+    animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  /* Status dot */
+  .status-online {
+    @apply relative;
+  }
+  .status-online::before {
+    content: '';
+    @apply absolute -left-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full;
+    background: hsl(var(--primary));
+    box-shadow: 0 0 6px hsl(var(--primary) / 0.6);
+  }
+}
+
+@keyframes pulse-ring {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes scroll-feed {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: hsl(var(--background));
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground));
 }
