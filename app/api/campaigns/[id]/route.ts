@@ -65,6 +65,38 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     };
   });
 
+  const recentEventsRaw = await prisma.campaignEvent.findMany({
+    where: { recipient: { campaignId: id } },
+    orderBy: { createdAt: "desc" },
+    take: 40,
+    include: {
+      recipient: {
+        include: {
+          target: {
+            select: { email: true, firstName: true, lastName: true },
+          },
+        },
+      },
+    },
+  });
+
+  const recentEvents = recentEventsRaw.map((e) => {
+    const t = e.recipient.target;
+    const label =
+      [t.firstName, t.lastName].filter(Boolean).join(" ").trim() || t.email.split("@")[0];
+    return {
+      id: e.id,
+      type: e.type,
+      time: e.createdAt.toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }),
+      target: label,
+    };
+  });
+
   return NextResponse.json({
     id: campaign.id,
     name: campaign.name,
@@ -79,6 +111,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     sendingProfile: campaign.sendingProfile,
     aggregates,
     recipients,
+    recentEvents,
   });
 }
 

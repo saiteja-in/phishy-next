@@ -41,6 +41,14 @@ const statusColor: Record<string, string> = {
 
 const FILTERS = ["all", "pending", "sent", "opened", "clicked", "submitted", "reported", "failed"] as const;
 
+const eventTypeStyles: Record<string, string> = {
+  sent: "bg-threat-info/10 text-threat-info border-threat-info/20",
+  opened: "bg-accent/10 text-accent border-accent/20",
+  clicked: "bg-primary/10 text-primary border-primary/20",
+  submitted: "bg-destructive/10 text-destructive border-destructive/20",
+  reported: "bg-primary/10 text-primary border-primary/20",
+};
+
 type DetailPayload = {
   id: string;
   name: string;
@@ -63,6 +71,12 @@ type DetailPayload = {
     status: string;
     timestamp: string;
   }>;
+  recentEvents?: Array<{
+    id: string;
+    type: string;
+    time: string;
+    target: string;
+  }>;
 };
 
 export default function Page() {
@@ -72,6 +86,7 @@ export default function Page() {
   const [data, setData] = useState<DetailPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("all");
+  const [sendingBulk, setSendingBulk] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -107,6 +122,63 @@ export default function Page() {
     }
   }
 
+  async function sendBulkEmails(retryFailed: boolean) {
+    if (!data) return;
+    const pending = data.recipients.filter((r) => r.status === "pending").length;
+    const failed = data.recipients.filter((r) => r.status === "failed").length;
+    const willSend = retryFailed ? pending + failed : pending;
+    if (willSend === 0) {
+      toast.message("No recipients to send", {
+        description: retryFailed ? "No pending or failed rows." : "No pending recipients.",
+      });
+      return;
+    }
+
+    setSendingBulk(true);
+    try {
+      const res = await fetch(`/api/campaigns/${id}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batchSize: 14,
+          delayMs: 150,
+          retryFailed,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Send failed");
+      toast.success("Bulk send finished", {
+        description: `Sent ${json.sent ?? 0}, failed ${json.failed ?? 0} (${json.total ?? 0} total queued)`,
+      });
+      if (Array.isArray(json.errors) && json.errors.length > 0) {
+        toast.message("Some addresses failed", { description: json.errors.slice(0, 3).join(" · ") });
+      }
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Bulk send failed");
+    } finally {
+      setSendingBulk(false);
+    }
+  }
+
+  function confirmBulkSend() {
+    if (!data) return;
+    const pending = data.recipients.filter((r) => r.status === "pending").length;
+    const failed = data.recipients.filter((r) => r.status === "failed").length;
+    const lines = [
+      `Send ${pending} pending recipient${pending === 1 ? "" : "s"} via Resend (batched)?`,
+      failed > 0 ? `${failed} failed — include retries? Use “Retry failed” from the menu if needed.` : "",
+      "Ensure NEXT_PUBLIC_APP_URL matches your public URL so opens/clicks track correctly.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    if (!window.confirm(lines)) return;
+    sendBulkEmails(false);
+  }
+
+  const canEmailBulk = Boolean(data && (data.type === "phish" || data.type === "ai-clone"));
+
   const filteredTargets =
     data && filter === "all"
       ? data.recipients
@@ -133,7 +205,37 @@ export default function Page() {
             title={`#${data.id.slice(0, 8)} — ${data.name}`}
             subtitle={`${data.launchDate} · ${data.aggregates.targets.toLocaleString()} targets`}
             actions={
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {canEmailBulk && (
+                  <>
+                    <Button
+                      size="sm"
+                      className="text-xs font-mono gap-2 uppercase tracking-wider"
+                      disabled={sendingBulk}
+                      onClick={confirmBulkSend}
+                    >
+                      {sendingBulk ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      Send bulk emails
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="text-xs font-mono gap-2"
+                      disabled={sendingBulk}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "Retry all failed recipients now? (Leaves already-sent rows unchanged.)"
+                          )
+                        ) {
+                          sendBulkEmails(true);
+                        }
+                      }}
+                    >
+                      Retry failed
+                    </Button>
+                  </>
+                )}
                 {data.status === "active" ? (
                   <Button variant="outline" size="sm" className="text-xs font-mono gap-2" onClick={() => patch({ status: "paused" })}>
                     <Pause className="w-3.5 h-3.5" /> Pause
@@ -236,11 +338,37 @@ export default function Page() {
 
             <div className="bg-card border border-border/60 rounded-lg overflow-hidden opacity-0 animate-fade-up" style={{ animationDelay: "300ms" }}>
               <div className="px-5 py-3 border-b border-border/60 flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40" />
+                <div
+                  className={cn(
+                    "w-1.5 h-1.5 rounded-full",
+                    (data.recentEvents?.length ?? 0) > 0 ? "bg-primary animate-pulse-glow" : "bg-muted-foreground/40"
+                  )}
+                />
                 <h3 className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60">Live Event Stream</h3>
               </div>
-              <div className="p-8 text-center">
-                <p className="text-xs font-mono text-muted-foreground/40">Tracking events will appear here after send & tracking routes ship.</p>
+              <div className="divide-y divide-border/30 max-h-[420px] overflow-y-auto">
+                {(data.recentEvents?.length ?? 0) === 0 ? (
+                  <div className="p-8 text-center">
+                    <p className="text-xs font-mono text-muted-foreground/40">
+                      Run a bulk send, then opens/clicks appear here from tracking pixels and links.
+                    </p>
+                  </div>
+                ) : (
+                  data.recentEvents!.map((evt) => (
+                    <div key={evt.id} className="px-4 py-2.5 flex items-center gap-3">
+                      <span className="text-[9px] font-mono tabular-nums text-muted-foreground/40">{evt.time}</span>
+                      <span
+                        className={cn(
+                          "text-[8px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border shrink-0",
+                          eventTypeStyles[evt.type] ?? "bg-muted/20 text-muted-foreground border-border"
+                        )}
+                      >
+                        {evt.type}
+                      </span>
+                      <span className="text-xs font-mono text-foreground/80 truncate">{evt.target}</span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
